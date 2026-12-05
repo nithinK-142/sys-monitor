@@ -2,103 +2,87 @@ package main
 
 import (
 	"context"
-	"encoding/json/v2"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 
 	"github.com/coder/websocket"
+	"github.com/redis/go-redis/v9"
 )
-
-type Message struct {
-	Message string `json:"message"`
-}
-
-var (
-	clients   = make(map[*websocket.Conn]bool)
-	clientsMu sync.RWMutex
-)
-
-func Broadcast(message []byte) {
-	clientsMu.RLock()
-	defer clientsMu.RUnlock()
-
-	for conn := range clients {
-		err := conn.Write(context.Background(), websocket.MessageText, message)
-		if err != nil {
-			log.Println("Error sending response:", err)
-			return
-		}
-	}
-}
-
-func logClientStatus(event string) {
-	clientsMu.RLock()
-	count := len(clients)
-	clientsMu.RUnlock()
-
-	log.Printf("Client %s | Connected clients: %d", event, count)
-}
 
 func main() {
+	ctx := context.Background()
 
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./index.html")
-	})
+	redisChan := "ws-chat"
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	rdb := redis.NewClient(&redis.Options{})
+	defer rdb.Close()
+
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		log.Fatal(err)
+	}
+
+	pubsub := rdb.Subscribe(ctx, redisChan)
+	defer pubsub.Close()
+
+	if _, err := pubsub.Receive(ctx); err != nil {
+		log.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	clients := make(map[*websocket.Conn]bool)
+
+	// broadcast messages to clients
+	go func() {
+		for msg := range pubsub.Channel() {
+			mu.Lock()
+			for conn := range clients {
+				if err := conn.Write(ctx, websocket.MessageText, []byte(msg.Payload)); err != nil {
+					delete(clients, conn)
+					conn.CloseNow()
+				}
+			}
+			mu.Unlock()
+		}
+	}()
 
 	http.HandleFunc("/chat", func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-			OriginPatterns: []string{"127.0.0.1:5500", "localhost:5500"},
-		})
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 		if err != nil {
-			log.Println("WebSocket connection error:", err)
 			return
 		}
 		defer conn.CloseNow()
 
-		clientsMu.Lock()
+		mu.Lock()
 		clients[conn] = true
-		clientsMu.Unlock()
-
-		logClientStatus("connected")
+		mu.Unlock()
 
 		defer func() {
-			clientsMu.Lock()
+			mu.Lock()
 			delete(clients, conn)
-			clientsMu.Unlock()
-
-			logClientStatus("disconnected")
+			mu.Unlock()
 		}()
 
-		log.Println("WebSocket Connection Established....")
-
-		ctx := context.Background()
-
 		for {
-			dataType, data, err := conn.Read(ctx)
+			_, message, err := conn.Read(r.Context())
 			if err != nil {
-				log.Println("WebSocket disconnected:", err)
 				return
 			}
 
-			msg := Message{}
-			if err := json.Unmarshal(data, &msg); err != nil {
+			if err := rdb.Publish(r.Context(), redisChan, message).Err(); err != nil {
 				log.Println(err)
-				continue
+				return
 			}
-
-			log.Println("Received:", msg, dataType)
-
-			reply, err := json.Marshal(msg)
-			if err != nil {
-				log.Println(err)
-				continue
-			}
-
-			Broadcast(reply)
 		}
 	})
 
-	log.Println("Listening on :8080")
-	log.Fatal(http.ListenAndServe(":8080", http.DefaultServeMux))
+	http.Handle("/", http.FileServer(http.Dir(".")))
+
+	log.Println("Listening on :" + port)
+	log.Fatal(http.ListenAndServe(":"+port, http.DefaultServeMux))
 }
