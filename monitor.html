@@ -8,7 +8,7 @@
     * { box-sizing: border-box; }
     body { margin: 0; background: #111; color: #d8d8d8; font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace; }
     main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; min-height: 100vh; background: #292929; }
-    header, section { min-width: 0; padding: 1rem 1.2rem; background: #111; }
+    header, section { min-width: 0; padding: 1rem 1.2rem; background: #111; overflow: auto; }
     header { grid-column: 1 / -1; }
     h1, h2, p { margin: 0; }
     h1 { font-size: 1.2rem; font-weight: 500; }
@@ -18,10 +18,10 @@
     .row > :nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
     .bar { grid-column: 1 / -1; height: 3px; background: #292929; }
     .bar i { display: block; height: 100%; width: 0; background: #aaa; }
-    table { width: 100%; border-collapse: collapse; text-align: left; }
+    table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
     th, td { padding: .35rem .5rem .35rem 0; border-bottom: 1px solid #292929; }
     th { color: #888; font-weight: 400; }
-    td:last-child, th:last-child { text-align: right; }
+    td:nth-child(3), td:last-child, th:nth-child(3), th:last-child { text-align: right; }
     @media (max-width: 650px) { main { grid-template-columns: 1fr; } header { grid-column: auto; } }
   </style>
 </head>
@@ -41,6 +41,7 @@
     <div class="row"><span>disk write</span><span id="diskWrite">-</span></div>
     <div class="row"><span>network down</span><span id="netDown">-</span></div>
     <div class="row"><span>network up</span><span id="netUp">-</span></div>
+    <div class="row"><span>processes</span><span id="procTxt">-</span></div>
   </section>
   <section>
     <h2>System</h2>
@@ -49,6 +50,14 @@
     <div class="row"><span>cores</span><span id="coresTxt">-</span></div>
     <h2 style="margin-top: 1.5rem">Storage</h2>
     <table><thead><tr><th>mount</th><th>used / total</th><th>%</th></tr></thead><tbody id="disks"></tbody></table>
+  </section>
+  <section>
+    <h2>Top CPU</h2>
+    <table><thead><tr><th>pid</th><th>name</th><th>cpu</th><th>memory</th></tr></thead><tbody id="topCpu"></tbody></table>
+  </section>
+  <section>
+    <h2>Top Memory</h2>
+    <table><thead><tr><th>pid</th><th>name</th><th>cpu</th><th>memory</th></tr></thead><tbody id="topMem"></tbody></table>
   </section>
 </main>
 <script>
@@ -65,6 +74,15 @@ function bar(id, usage) {
   $(id + 'Txt').textContent = `${usage.percent.toFixed(1)}% · ${bytes(usage.used)} / ${bytes(usage.total)}`;
   $(id + 'Bar').style.width = `${Math.min(100, usage.percent)}%`;
 }
+function rows(id, data) {
+  $(id).replaceChildren(...data.map((proc) => {
+    const tr = document.createElement('tr');
+    [proc.pid, proc.name, `${proc.cpu.toFixed(1)}%`, bytes(proc.rss)].forEach((value) => {
+      const td = document.createElement('td'); td.textContent = value; tr.append(td);
+    });
+    return tr;
+  }));
+}
 function render(s) {
   $('host').textContent = s.hostname || 'System Monitor';
   $('info').textContent = `${s.os} · ${s.kernel} · uptime ${uptime(s.uptime)}`;
@@ -78,12 +96,16 @@ function render(s) {
   $('diskWrite').textContent = rate(s.diskWrite);
   $('netDown').textContent = rate(s.netDown);
   $('netUp').textContent = rate(s.netUp);
+  $('procTxt').textContent = `${s.procs} total · ${s.running} running`;
   $('disks').replaceChildren(...s.disks.map((disk) => {
     const tr = document.createElement('tr');
-    const cells = [disk.mount, `${bytes(disk.used)} / ${bytes(disk.total)}`, `${disk.percent.toFixed(1)}%`];
-    cells.forEach((value) => { const td = document.createElement('td'); td.textContent = value; tr.append(td); });
+    [disk.mount, `${bytes(disk.used)} / ${bytes(disk.total)}`, `${disk.percent.toFixed(1)}%`].forEach((value) => {
+      const td = document.createElement('td'); td.textContent = value; tr.append(td);
+    });
     return tr;
   }));
+  rows('topCpu', s.topCpu);
+  rows('topMem', s.topMem);
   bar('mem', s.mem);
   bar('swap', s.swap);
 }

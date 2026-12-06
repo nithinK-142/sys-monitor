@@ -1,11 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"log"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +21,7 @@ import (
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/net"
+	"github.com/shirou/gopsutil/v4/process"
 )
 
 //go:embed monitor.html
@@ -79,6 +83,13 @@ type Disk struct {
 	Usage
 }
 
+type Proc struct {
+	PID  int32   `json:"pid"`
+	Name string  `json:"name"`
+	CPU  float64 `json:"cpu"`
+	RSS  uint64  `json:"rss"`
+}
+
 type Stats struct {
 	Hostname  string     `json:"hostname"`
 	OS        string     `json:"os"`
@@ -95,14 +106,22 @@ type Stats struct {
 	DiskWrite uint64     `json:"diskWrite"`
 	NetDown   uint64     `json:"netDown"`
 	NetUp     uint64     `json:"netUp"`
+	Procs     int        `json:"procs"`
+	Running   int        `json:"running"`
+	TopCPU    []Proc     `json:"topCpu"`
+	TopMem    []Proc     `json:"topMem"`
 }
+
+const procEvery = 3
 
 type monitor struct {
 	mu       sync.RWMutex
 	stats    Stats
+	tick     int
 	lastAt   time.Time
 	lastNet  net.IOCountersStat
 	lastDisk [2]uint64
+	handles  map[int32]*process.Process
 }
 
 func (m *monitor) get() Stats {
@@ -186,6 +205,12 @@ func (m *monitor) sample() {
 		s.DiskWrite = rate(w, m.lastDisk[1], secs)
 	}
 	m.lastDisk = [2]uint64{r, w}
+
+	if m.tick%procEvery == 0 {
+		s.Procs, s.TopMem, s.TopCPU = m.processes(ctx, 5)
+	}
+	s.Running = procsRunning()
+	m.tick++
 	m.lastAt = now
 
 	m.mu.Lock()
@@ -217,4 +242,65 @@ func diskIO(ctx context.Context) (read, write uint64) {
 		write += counter.WriteBytes
 	}
 	return read, write
+}
+
+func (m *monitor) processes(ctx context.Context, n int) (total int, byMem, byCPU []Proc) {
+	pids, err := process.PidsWithContext(ctx)
+	if err != nil {
+		return 0, nil, nil
+	}
+	next := make(map[int32]*process.Process, len(pids))
+	all := make([]Proc, 0, len(pids))
+	for _, pid := range pids {
+		p, known := m.handles[pid]
+		if !known {
+			if p, err = process.NewProcessWithContext(ctx, pid); err != nil {
+				continue
+			}
+		}
+		pct, err := p.PercentWithContext(ctx, 0)
+		if err != nil {
+			continue
+		}
+		next[pid] = p
+		if !known || pct < 0 {
+			pct = 0
+		}
+		name, err := p.NameWithContext(ctx)
+		if err != nil {
+			continue
+		}
+		var rss uint64
+		if info, err := p.MemoryInfoWithContext(ctx); err == nil {
+			rss = info.RSS
+		}
+		all = append(all, Proc{pid, name, pct, rss})
+	}
+	m.handles = next
+
+	byMem = topN(all, n, func(a, b Proc) int { return cmp.Compare(b.RSS, a.RSS) })
+	byCPU = topN(all, n, func(a, b Proc) int { return cmp.Compare(b.CPU, a.CPU) })
+	byCPU = slices.DeleteFunc(byCPU, func(p Proc) bool { return p.CPU < 0.1 })
+	return len(pids), byMem, byCPU
+}
+
+func topN(all []Proc, n int, order func(a, b Proc) int) []Proc {
+	items := slices.Clone(all)
+	slices.SortFunc(items, order)
+	return items[:min(n, len(items))]
+}
+
+func procsRunning() int {
+	for _, line := range strings.Split(read("/proc/stat"), "\n") {
+		if value, ok := strings.CutPrefix(line, "procs_running "); ok {
+			n, _ := strconv.Atoi(value)
+			return n
+		}
+	}
+	return 0
+}
+
+func read(path string) string {
+	data, _ := os.ReadFile(path)
+	return strings.TrimSpace(string(data))
 }
