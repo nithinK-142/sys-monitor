@@ -83,6 +83,15 @@ type Usage struct {
 	Percent float64 `json:"percent"`
 }
 
+// newUsage keeps the percentage consistent with the displayed totals.
+func newUsage(used, total uint64) Usage {
+	u := Usage{Used: used, Total: total}
+	if total > 0 {
+		u.Percent = float64(used) / float64(total) * 100
+	}
+	return u
+}
+
 type Disk struct {
 	Mount string `json:"mount"`
 	FS    string `json:"fs"`
@@ -102,7 +111,8 @@ type Stats struct {
 	Kernel    string     `json:"kernel"`
 	Uptime    uint64     `json:"uptime"`
 	CPUModel  string     `json:"cpuModel"`
-	Cores     int        `json:"cores"`
+	Cores     int        `json:"cores"`   // physical
+	Threads   int        `json:"threads"` // logical CPUs
 	Device    Device     `json:"device"`
 	GPUs      []GPU      `json:"gpus"`
 	CPU       float64    `json:"cpu"`
@@ -164,7 +174,8 @@ func (m *monitor) initStatic() {
 	if c, err := cpu.Info(); err == nil && len(c) > 0 {
 		m.stats.CPUModel = c[0].ModelName
 	}
-	m.stats.Cores, _ = cpu.Counts(true)
+	m.stats.Cores, _ = cpu.Counts(false)
+	m.stats.Threads, _ = cpu.Counts(true)
 	m.stats.Device = readDevice()
 	m.stats.GPUs = readGPUs()
 }
@@ -187,10 +198,10 @@ func (m *monitor) sample() {
 		s.Load = [3]float64{l.Load1, l.Load5, l.Load15}
 	}
 	if v, err := mem.VirtualMemoryWithContext(ctx); err == nil {
-		s.Mem = Usage{v.Used, v.Total, v.UsedPercent}
+		s.Mem = newUsage(v.Used, v.Total)
 	}
 	if v, err := mem.SwapMemoryWithContext(ctx); err == nil {
-		s.Swap = Usage{v.Used, v.Total, v.UsedPercent}
+		s.Swap = newUsage(v.Used, v.Total)
 	}
 
 	s.Battery = readBattery()
@@ -204,7 +215,7 @@ func (m *monitor) sample() {
 			}
 			seen[p.Device] = true
 			if u, err := disk.UsageWithContext(ctx, p.Mountpoint); err == nil {
-				s.Disks = append(s.Disks, Disk{p.Mountpoint, p.Fstype, Usage{u.Used, u.Total, u.UsedPercent}})
+				s.Disks = append(s.Disks, Disk{p.Mountpoint, p.Fstype, newUsage(u.Used, u.Total)})
 			}
 		}
 	}

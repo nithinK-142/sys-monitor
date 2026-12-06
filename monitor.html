@@ -83,12 +83,12 @@
 
   <section class="cpu">
     <h2>top by cpu</h2>
-    <table class="procs"><thead><tr><th>pid</th><th>name</th><th>cpu</th><th>memory</th></tr></thead><tbody id="topCpu"></tbody></table>
+    <table class="procs"><thead><tr><th>pid</th><th>name</th><th>cpu/core</th><th>memory</th></tr></thead><tbody id="topCpu"></tbody></table>
   </section>
 
   <section class="mem">
     <h2>top by memory</h2>
-    <table class="procs"><thead><tr><th>pid</th><th>name</th><th>cpu</th><th>memory</th></tr></thead><tbody id="topMem"></tbody></table>
+    <table class="procs"><thead><tr><th>pid</th><th>name</th><th>cpu/core</th><th>memory</th></tr></thead><tbody id="topMem"></tbody></table>
   </section>
 </main>
 <script>
@@ -119,10 +119,11 @@ function rows(id, data) {
 function render(s) {
   $('host').textContent = s.hostname;
   $('info').textContent = `${s.os} · kernel ${s.kernel} · up ${uptime(s.uptime)}`;
-  $('cpuModel').textContent = s.cpuModel;
+  const cores = s.cores && s.cores !== s.threads ? `${s.cores} cores · ${s.threads} threads` : `${s.threads} threads`;
+  $('cpuModel').textContent = [s.cpuModel, s.threads && cores].filter(Boolean).join(' · ');
 
   bar('cpu', { percent: s.cpu }, s.temp ? `${s.temp.toFixed(0)} °C` : '');
-  $('loadTxt').textContent = s.load.map((l) => l.toFixed(2)).join(' · ') + (s.cores ? ` · ${s.cores} cores` : '');
+  $('loadTxt').textContent = s.load.map((l, i) => `${['1m', '5m', '15m'][i]} ${l.toFixed(2)}`).join(' · ');
   bar('mem', s.mem, `${bytes(s.mem.used)} / ${bytes(s.mem.total)}`);
   if (s.swap.total) bar('swap', s.swap, `${bytes(s.swap.used)} / ${bytes(s.swap.total)}`);
   else $('swapTxt').textContent = 'none';
