@@ -1,119 +1,158 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>System Monitor</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; background: #111; color: #d8d8d8; font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace; }
-    main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; min-height: 100vh; background: #292929; }
-    header, section { min-width: 0; padding: 1rem 1.2rem; background: #111; overflow: auto; }
-    header { grid-column: 1 / -1; }
-    h1, h2, p { margin: 0; }
-    h1 { font-size: 1.2rem; font-weight: 500; }
-    h2 { margin-bottom: .8rem; color: #888; font-size: .8rem; font-weight: 500; text-transform: uppercase; }
-    .dim { color: #888; }
-    .row { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1rem; padding: .35rem 0; }
-    .row > :nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
-    .bar { grid-column: 1 / -1; height: 3px; background: #292929; }
-    .bar i { display: block; height: 100%; width: 0; background: #aaa; }
-    table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
-    th, td { padding: .35rem .5rem .35rem 0; border-bottom: 1px solid #292929; }
-    th { color: #888; font-weight: 400; }
-    td:nth-child(3), td:last-child, th:nth-child(3), th:last-child { text-align: right; }
-    @media (max-width: 650px) { main { grid-template-columns: 1fr; } header { grid-column: auto; } }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System Monitor</title>
+<style>
+  :root { color-scheme: dark; }
+  html { font-size: clamp(14px, 1.8vh, 22px); }
+  body { margin: 0; background: #111; color: #d8d8d8; font: 1rem/1.6 ui-monospace, Menlo, Consolas, monospace; }
+
+  /* Grid gaps form panel dividers. */
+  main { display: grid; gap: 1px; background: #262626; min-height: 100vh; }
+  section, header { background: #111; padding: 0.9em 1.2em; min-width: 0; min-height: 0; overflow: auto; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 2em; }
+  h1 { margin: 0; font-size: 1em; font-weight: normal; }
+  h2 { margin: 0 0 0.6em; font-size: 0.85em; font-weight: normal; color: #777; }
+  .dim { color: #777; }
+
+  @media (min-width: 700px) {
+    header { grid-area: head; } .usage { grid-area: usage; } .disks { grid-area: disks; }
+    .hw { grid-area: hw; } .cpu { grid-area: cpu; } .mem { grid-area: mem; }
+    main { grid-template-columns: 1fr 1fr; grid-template-areas: "head head" "disks usage" "hw usage" "cpu mem"; }
+  }
+  @media (min-width: 1100px) {
+    main { height: 100vh; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: auto 1fr 1fr;
+           grid-template-areas: "head head head" "disks cpu usage" "hw mem usage"; }
+  }
+
+  /* Values sit above their usage bars. */
+  .row { display: grid; grid-template-columns: auto 1fr; column-gap: 1em; row-gap: 0.35em; padding: 0.3em 0; }
+  .row > :nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
+  .bar { grid-column: 1 / -1; height: 3px; background: #2a2a2a; }
+  .bar i { display: block; height: 100%; width: 0; background: #d8d8d8; }
+
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+  td, th { padding: 0.2em 0.9em 0.2em 0; text-align: left; font-weight: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  th { color: #777; }
+  td:last-child, th:last-child { padding-right: 0; text-align: right; }
+  .procs th:nth-child(1) { width: 5.2em; }
+  .procs th:nth-child(3) { width: 5.6em; }
+  .procs th:nth-child(4) { width: 6.4em; }
+  .procs td:nth-child(3), .procs th:nth-child(3) { text-align: right; }
+  .dsk th:nth-child(2) { width: 14em; }
+  .dsk th:nth-child(3) { width: 4.6em; }
+  .dsk td:nth-child(2), .dsk th:nth-child(2) { text-align: right; }
+  .kv td:first-child { width: 5em; color: #777; }
+  .kv td:last-child { text-align: left; white-space: normal; overflow: visible; }
+  [hidden] { display: none !important; }
+</style>
 </head>
 <body>
 <main>
   <header>
-    <h1 id="host">System Monitor</h1>
-    <div class="dim" id="info">connecting…</div>
+    <div>
+      <h1 id="host">-</h1>
+      <div class="dim" id="info">connecting…</div>
+    </div>
     <div class="dim" id="cpuModel"></div>
   </header>
-  <section>
-    <h2>Resources</h2>
-    <div class="row"><span>cpu</span><span id="cpuTxt">-</span><div class="bar"><i id="cpuBar"></i></div></div>
-    <div class="row"><span>memory</span><span id="memTxt">-</span><div class="bar"><i id="memBar"></i></div></div>
-    <div class="row"><span>swap</span><span id="swapTxt">-</span><div class="bar"><i id="swapBar"></i></div></div>
-    <div class="row"><span>disk read</span><span id="diskRead">-</span></div>
-    <div class="row"><span>disk write</span><span id="diskWrite">-</span></div>
-    <div class="row"><span>network down</span><span id="netDown">-</span></div>
-    <div class="row"><span>network up</span><span id="netUp">-</span></div>
-    <div class="row"><span>processes</span><span id="procTxt">-</span></div>
+
+  <section class="usage">
+    <h2>usage</h2>
+    <div class="row"><span>cpu</span><span id="cpuTxt"></span><div class="bar"><i id="cpuBar"></i></div></div>
+    <div class="row"><span>load</span><span id="loadTxt"></span></div>
+    <div class="row"><span>memory</span><span id="memTxt"></span><div class="bar"><i id="memBar"></i></div></div>
+    <div class="row"><span>swap</span><span id="swapTxt"></span><div class="bar"><i id="swapBar"></i></div></div>
+    <div class="row" id="batRow" hidden><span>battery</span><span id="batTxt"></span><div class="bar"><i id="batBar"></i></div></div>
+    <div class="row"><span>disk io</span><span id="ioTxt"></span></div>
+    <div class="row"><span>net</span><span id="netTxt"></span></div>
+    <div class="row"><span>procs</span><span id="procTxt"></span></div>
   </section>
-  <section>
-    <h2>System</h2>
-    <div class="row"><span>load</span><span id="loadTxt">-</span></div>
-    <div class="row"><span>uptime</span><span id="uptimeTxt">-</span></div>
-    <div class="row"><span>cores</span><span id="coresTxt">-</span></div>
-    <h2 style="margin-top: 1.5rem">Storage</h2>
-    <table><thead><tr><th>mount</th><th>used / total</th><th>%</th></tr></thead><tbody id="disks"></tbody></table>
+
+  <section class="disks">
+    <h2>disks</h2>
+    <table class="dsk"><thead><tr><th>mount</th><th>used / total</th><th>%</th></tr></thead><tbody id="disks"></tbody></table>
   </section>
-  <section>
-    <h2>Top CPU</h2>
-    <table><thead><tr><th>pid</th><th>name</th><th>cpu</th><th>memory</th></tr></thead><tbody id="topCpu"></tbody></table>
+
+  <section class="hw" id="hwBox">
+    <h2>hardware</h2>
+    <table class="kv"><tbody id="hw"></tbody></table>
   </section>
-  <section>
-    <h2>Top Memory</h2>
-    <table><thead><tr><th>pid</th><th>name</th><th>cpu</th><th>memory</th></tr></thead><tbody id="topMem"></tbody></table>
+
+  <section class="cpu">
+    <h2>top by cpu</h2>
+    <table class="procs"><thead><tr><th>pid</th><th>name</th><th>cpu</th><th>memory</th></tr></thead><tbody id="topCpu"></tbody></table>
+  </section>
+
+  <section class="mem">
+    <h2>top by memory</h2>
+    <table class="procs"><thead><tr><th>pid</th><th>name</th><th>cpu</th><th>memory</th></tr></thead><tbody id="topMem"></tbody></table>
   </section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
+
 const bytes = (n) => {
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
   let i = 0;
-  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
-  return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + u[i];
 };
-const rate = (n) => `${bytes(n)}/s`;
 const uptime = (s) => `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
-function bar(id, usage) {
-  $(id + 'Txt').textContent = `${usage.percent.toFixed(1)}% · ${bytes(usage.used)} / ${bytes(usage.total)}`;
-  $(id + 'Bar').style.width = `${Math.min(100, usage.percent)}%`;
+const duration = (s) => `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+
+function bar(id, u, detail) {
+  $(id + 'Bar').style.width = u.percent + '%';
+  $(id + 'Txt').textContent = `${u.percent.toFixed(1)}%` + (detail ? ` · ${detail}` : '');
 }
+
 function rows(id, data) {
-  $(id).replaceChildren(...data.map((proc) => {
+  $(id).replaceChildren(...data.map((cells) => {
     const tr = document.createElement('tr');
-    [proc.pid, proc.name, `${proc.cpu.toFixed(1)}%`, bytes(proc.rss)].forEach((value) => {
-      const td = document.createElement('td'); td.textContent = value; tr.append(td);
-    });
+    cells.forEach((c) => { const td = document.createElement('td'); td.textContent = c; tr.append(td); });
     return tr;
   }));
 }
+
 function render(s) {
-  $('host').textContent = s.hostname || 'System Monitor';
-  $('info').textContent = `${s.os} · ${s.kernel} · uptime ${uptime(s.uptime)}`;
+  $('host').textContent = s.hostname;
+  $('info').textContent = `${s.os} · kernel ${s.kernel} · up ${uptime(s.uptime)}`;
   $('cpuModel').textContent = s.cpuModel;
-  $('cpuTxt').textContent = `${s.cpu.toFixed(1)}%`;
-  $('cpuBar').style.width = `${Math.min(100, s.cpu)}%`;
-  $('loadTxt').textContent = s.load.map((v) => v.toFixed(2)).join(' / ');
-  $('uptimeTxt').textContent = uptime(s.uptime);
-  $('coresTxt').textContent = s.cores;
-  $('diskRead').textContent = rate(s.diskRead);
-  $('diskWrite').textContent = rate(s.diskWrite);
-  $('netDown').textContent = rate(s.netDown);
-  $('netUp').textContent = rate(s.netUp);
-  $('procTxt').textContent = `${s.procs} total · ${s.running} running`;
-  $('disks').replaceChildren(...s.disks.map((disk) => {
-    const tr = document.createElement('tr');
-    [disk.mount, `${bytes(disk.used)} / ${bytes(disk.total)}`, `${disk.percent.toFixed(1)}%`].forEach((value) => {
-      const td = document.createElement('td'); td.textContent = value; tr.append(td);
-    });
-    return tr;
-  }));
-  rows('topCpu', s.topCpu);
-  rows('topMem', s.topMem);
-  bar('mem', s.mem);
-  bar('swap', s.swap);
+
+  bar('cpu', { percent: s.cpu }, s.temp ? `${s.temp.toFixed(0)} °C` : '');
+  $('loadTxt').textContent = s.load.map((l) => l.toFixed(2)).join(' · ') + (s.cores ? ` · ${s.cores} cores` : '');
+  bar('mem', s.mem, `${bytes(s.mem.used)} / ${bytes(s.mem.total)}`);
+  if (s.swap.total) bar('swap', s.swap, `${bytes(s.swap.used)} / ${bytes(s.swap.total)}`);
+  else $('swapTxt').textContent = 'none';
+  $('batRow').hidden = !s.battery;
+  if (s.battery) {
+    const b = s.battery;
+    bar('bat', { percent: b.percent }, [b.status, b.remaining && duration(b.remaining)].filter(Boolean).join(' · '));
+  }
+  $('ioTxt').textContent = `read ${bytes(s.diskRead)}/s · write ${bytes(s.diskWrite)}/s`;
+  $('netTxt').textContent = `↓ ${bytes(s.netDown)}/s  ↑ ${bytes(s.netUp)}/s`;
+  $('procTxt').textContent = `${s.procs} total` + (s.running ? ` · ${s.running} running` : '');
+
+  rows('disks', (s.disks || []).map((d) => [d.mount, `${bytes(d.used)} / ${bytes(d.total)}`, `${d.percent.toFixed(1)}%`]));
+  const proc = (p) => [p.pid, p.name, `${p.cpu.toFixed(1)}%`, bytes(p.rss)];
+  rows('topCpu', (s.topCpu || []).map(proc));
+  rows('topMem', (s.topMem || []).map(proc));
+
+  const hw = [
+    ['device', [s.device.vendor, s.device.product].filter(Boolean).join(' ')],
+    ['board', s.device.board],
+    ['bios', s.device.bios],
+    ...(s.gpus || []).map((g) => ['gpu', [g.name, g.driver].filter(Boolean).join(' · ')]),
+  ].filter(([, v]) => v);
+  rows('hw', hw);
 }
+
 function connect() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onmessage = (event) => render(JSON.parse(event.data));
-  ws.onclose = () => { $('info').textContent = 'disconnected · reconnecting…'; setTimeout(connect, 1500); };
-  ws.onerror = () => ws.close();
+  ws.onmessage = (e) => render(JSON.parse(e.data));
+  ws.onclose = () => { $('info').textContent = 'disconnected, retrying…'; setTimeout(connect, 2000); };
 }
 connect();
 </script>
