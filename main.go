@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,7 +23,7 @@ import (
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
-	"github.com/shirou/gopsutil/v4/net"
+	gnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/shirou/gopsutil/v4/sensors"
 )
@@ -40,12 +41,26 @@ func main() {
 	})
 	http.HandleFunc("GET /ws", m.serveWS)
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
+	l, err := listen()
+	if err != nil {
+		log.Fatal(err)
 	}
-	log.Println("http://localhost:" + port)
-	log.Fatal(http.ListenAndServe("127.0.0.1:"+port, nil))
+	port := l.Addr().(*net.TCPAddr).Port
+	if port != preferredPort {
+		log.Printf("port %d is taken, using %d", preferredPort, port)
+	}
+	log.Printf("http://localhost:%d", port)
+	log.Fatal(http.Serve(l, nil))
+}
+
+const preferredPort = 8080
+
+// listen takes 8080 if free, otherwise any free port.
+func listen() (net.Listener, error) {
+	if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(preferredPort)); err == nil {
+		return l, nil
+	}
+	return net.Listen("tcp", "127.0.0.1:0")
 }
 
 // serveWS streams stats to each connected client.
@@ -143,7 +158,7 @@ type monitor struct {
 	// Sampling goroutine state.
 	tick     int
 	lastAt   time.Time
-	lastNet  net.IOCountersStat
+	lastNet  gnet.IOCountersStat
 	lastDisk [2]uint64 // Read and write bytes.
 	handles  map[int32]*process.Process
 }
@@ -220,7 +235,7 @@ func (m *monitor) sample() {
 		}
 	}
 
-	if io, err := net.IOCountersWithContext(ctx, false); err == nil && len(io) > 0 {
+	if io, err := gnet.IOCountersWithContext(ctx, false); err == nil && len(io) > 0 {
 		if !first {
 			s.NetDown = rate(io[0].BytesRecv, m.lastNet.BytesRecv, secs)
 			s.NetUp = rate(io[0].BytesSent, m.lastNet.BytesSent, secs)
