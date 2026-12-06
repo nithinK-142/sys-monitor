@@ -6,16 +6,73 @@
   <title>System Monitor</title>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #111; color: #ddd; font: 15px/1.5 ui-monospace, monospace; }
-    main { width: min(520px, calc(100% - 2rem)); padding: 2rem; border: 1px solid #333; }
-    h1 { margin: 0 0 .5rem; font-size: 1.25rem; font-weight: 500; }
-    p { margin: 0; color: #888; }
+    body { margin: 0; background: #111; color: #d8d8d8; font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+    main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; min-height: 100vh; background: #292929; }
+    header, section { min-width: 0; padding: 1rem 1.2rem; background: #111; }
+    header { grid-column: 1 / -1; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 1.2rem; font-weight: 500; }
+    h2 { margin-bottom: .8rem; color: #888; font-size: .8rem; font-weight: 500; text-transform: uppercase; }
+    .dim { color: #888; }
+    .row { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1rem; padding: .35rem 0; }
+    .row > :nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
+    .bar { grid-column: 1 / -1; height: 3px; background: #292929; }
+    .bar i { display: block; height: 100%; width: 0; background: #aaa; }
+    @media (max-width: 650px) { main { grid-template-columns: 1fr; } header { grid-column: auto; } }
   </style>
 </head>
 <body>
-  <main>
-    <h1>System Monitor</h1>
-    <p>Dashboard server is running. Live metrics are not connected yet.</p>
-  </main>
+<main>
+  <header>
+    <h1 id="host">System Monitor</h1>
+    <div class="dim" id="info">connecting…</div>
+    <div class="dim" id="cpuModel"></div>
+  </header>
+  <section>
+    <h2>Resources</h2>
+    <div class="row"><span>cpu</span><span id="cpuTxt">-</span><div class="bar"><i id="cpuBar"></i></div></div>
+    <div class="row"><span>memory</span><span id="memTxt">-</span><div class="bar"><i id="memBar"></i></div></div>
+    <div class="row"><span>swap</span><span id="swapTxt">-</span><div class="bar"><i id="swapBar"></i></div></div>
+  </section>
+  <section>
+    <h2>System</h2>
+    <div class="row"><span>load</span><span id="loadTxt">-</span></div>
+    <div class="row"><span>uptime</span><span id="uptimeTxt">-</span></div>
+    <div class="row"><span>cores</span><span id="coresTxt">-</span></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const bytes = (n) => {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
+};
+const uptime = (s) => `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+function bar(id, usage) {
+  $(id + 'Txt').textContent = `${usage.percent.toFixed(1)}% · ${bytes(usage.used)} / ${bytes(usage.total)}`;
+  $(id + 'Bar').style.width = `${Math.min(100, usage.percent)}%`;
+}
+function render(s) {
+  $('host').textContent = s.hostname || 'System Monitor';
+  $('info').textContent = `${s.os} · ${s.kernel} · uptime ${uptime(s.uptime)}`;
+  $('cpuModel').textContent = s.cpuModel;
+  $('cpuTxt').textContent = `${s.cpu.toFixed(1)}%`;
+  $('cpuBar').style.width = `${Math.min(100, s.cpu)}%`;
+  $('loadTxt').textContent = s.load.map((v) => v.toFixed(2)).join(' / ');
+  $('uptimeTxt').textContent = uptime(s.uptime);
+  $('coresTxt').textContent = s.cores;
+  bar('mem', s.mem);
+  bar('swap', s.swap);
+}
+function connect() {
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onmessage = (event) => render(JSON.parse(event.data));
+  ws.onclose = () => { $('info').textContent = 'disconnected · reconnecting…'; setTimeout(connect, 1500); };
+  ws.onerror = () => ws.close();
+}
+connect();
+</script>
 </body>
 </html>
