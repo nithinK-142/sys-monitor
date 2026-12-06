@@ -1,6 +1,6 @@
 # System Monitor
 
-Live system stats in the browser. One Go binary, one page, pushed over WebSocket.
+System stats in the browser, streamed by Go binary over WebSocket.
  
 ## Run
  
