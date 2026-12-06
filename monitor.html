@@ -18,6 +18,10 @@
     .row > :nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
     .bar { grid-column: 1 / -1; height: 3px; background: #292929; }
     .bar i { display: block; height: 100%; width: 0; background: #aaa; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: .35rem .5rem .35rem 0; border-bottom: 1px solid #292929; }
+    th { color: #888; font-weight: 400; }
+    td:last-child, th:last-child { text-align: right; }
     @media (max-width: 650px) { main { grid-template-columns: 1fr; } header { grid-column: auto; } }
   </style>
 </head>
@@ -33,12 +37,18 @@
     <div class="row"><span>cpu</span><span id="cpuTxt">-</span><div class="bar"><i id="cpuBar"></i></div></div>
     <div class="row"><span>memory</span><span id="memTxt">-</span><div class="bar"><i id="memBar"></i></div></div>
     <div class="row"><span>swap</span><span id="swapTxt">-</span><div class="bar"><i id="swapBar"></i></div></div>
+    <div class="row"><span>disk read</span><span id="diskRead">-</span></div>
+    <div class="row"><span>disk write</span><span id="diskWrite">-</span></div>
+    <div class="row"><span>network down</span><span id="netDown">-</span></div>
+    <div class="row"><span>network up</span><span id="netUp">-</span></div>
   </section>
   <section>
     <h2>System</h2>
     <div class="row"><span>load</span><span id="loadTxt">-</span></div>
     <div class="row"><span>uptime</span><span id="uptimeTxt">-</span></div>
     <div class="row"><span>cores</span><span id="coresTxt">-</span></div>
+    <h2 style="margin-top: 1.5rem">Storage</h2>
+    <table><thead><tr><th>mount</th><th>used / total</th><th>%</th></tr></thead><tbody id="disks"></tbody></table>
   </section>
 </main>
 <script>
@@ -49,6 +59,7 @@ const bytes = (n) => {
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
   return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
 };
+const rate = (n) => `${bytes(n)}/s`;
 const uptime = (s) => `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
 function bar(id, usage) {
   $(id + 'Txt').textContent = `${usage.percent.toFixed(1)}% · ${bytes(usage.used)} / ${bytes(usage.total)}`;
@@ -63,6 +74,16 @@ function render(s) {
   $('loadTxt').textContent = s.load.map((v) => v.toFixed(2)).join(' / ');
   $('uptimeTxt').textContent = uptime(s.uptime);
   $('coresTxt').textContent = s.cores;
+  $('diskRead').textContent = rate(s.diskRead);
+  $('diskWrite').textContent = rate(s.diskWrite);
+  $('netDown').textContent = rate(s.netDown);
+  $('netUp').textContent = rate(s.netUp);
+  $('disks').replaceChildren(...s.disks.map((disk) => {
+    const tr = document.createElement('tr');
+    const cells = [disk.mount, `${bytes(disk.used)} / ${bytes(disk.total)}`, `${disk.percent.toFixed(1)}%`];
+    cells.forEach((value) => { const td = document.createElement('td'); td.textContent = value; tr.append(td); });
+    return tr;
+  }));
   bar('mem', s.mem);
   bar('swap', s.swap);
 }
